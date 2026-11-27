@@ -88,3 +88,25 @@
 .sparkline {
   margin-top: 2px;
 }
+
+.testLink {
+  align-self: flex-start;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--color-blue);
+  padding: 6px 0;
+}
+
+.quickLog {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.loggedNote {
+  text-align: center;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-green);
+}

@@ -682,3 +682,10 @@
 .arrow {
   color: var(--color-text-secondary);
 }
+
+.amountLabel {
+  margin-top: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}

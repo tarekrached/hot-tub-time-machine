@@ -21,6 +21,13 @@ import {
   shouldSkipShock,
   bromineRiseFromBleach,
   getWeeklyDose,
+  RETEST_SECONDS_BY_TEST,
+  parseOnlyTest,
+  ozToTablets,
+  tabletsToOz,
+  entriesToAdditions,
+  formatAddition,
+  BROMINE_TABLET,
 } from "shared/chemistry";
 
 describe("dropsToPpm", () => {
@@ -360,5 +367,34 @@ describe("weekly shock", () => {
   it("skips tablets logged this session or recently", () => {
     expect(getWeeklyDose({ ...base, tabletsLoggedThisSession: true }).tablets.include).toBe(false);
     expect(getWeeklyDose({ ...base, lastTabletsAt: "2026-11-14 08:00:00" }).tablets.skipReason).toContain("today");
+  });
+});
+
+describe("retest timer and quick-log helpers", () => {
+  it("uses a short retest wait for TA and calcium, 15 min for pH", () => {
+    expect(RETEST_SECONDS_BY_TEST.ta).toBe(120);
+    expect(RETEST_SECONDS_BY_TEST.calcium).toBe(120);
+    expect(RETEST_SECONDS_BY_TEST.ph).toBe(900);
+  });
+
+  it("parses ?only= against the known tests", () => {
+    expect(parseOnlyTest("ta")).toBe("ta");
+    expect(parseOnlyTest("nope")).toBeNull();
+    expect(parseOnlyTest(null)).toBeNull();
+  });
+
+  it("converts tablet oz back to a count", () => {
+    expect(ozToTablets(tabletsToOz(2))).toBe(2);
+    expect(formatAddition(BROMINE_TABLET, tabletsToOz(3))).toBe("Bromine tablet · 3 tablets");
+  });
+
+  it("turns total-added entries into additions, dropping empty and zero amounts", () => {
+    expect(
+      entriesToAdditions([
+        { chemical: "Baking Soda", value: "3", unit: "tbsp" },
+        { chemical: "Borax", value: "0", unit: "oz" },
+        { chemical: "Dry Acid", value: "", unit: "oz" },
+      ])
+    ).toEqual([{ chemical: "Baking Soda", amountOz: 1.5 }]);
   });
 });

@@ -137,9 +137,11 @@ export interface SessionDetail extends TestSession {
 }
 
 export interface TimelineEntry {
-  type: "session" | "maintenance";
+  type: "session" | "maintenance" | "addition";
   id: number;
   date: string;
   session?: SessionDetail;
   maintenance?: MaintenanceEvent;
+  /** Standalone addition (logged outside a test session). */
+  addition?: ChemicalAddition;
 }

@@ -171,6 +171,34 @@ export async function addChemicalAdditions(
   );
 }
 
+export async function updateAdditionAmount(
+  db: D1Database,
+  id: number,
+  amountOz: number
+): Promise<void> {
+  await db
+    .prepare("UPDATE chemical_additions SET amount_oz = ? WHERE id = ?")
+    .bind(amountOz, id)
+    .run();
+}
+
+export async function deleteAddition(db: D1Database, id: number): Promise<void> {
+  await db.prepare("DELETE FROM chemical_additions WHERE id = ?").bind(id).run();
+}
+
+export async function getStandaloneAdditions(
+  db: D1Database,
+  limit = 30
+): Promise<ChemicalAddition[]> {
+  const result = await db
+    .prepare(
+      "SELECT * FROM chemical_additions WHERE session_id IS NULL ORDER BY created_at DESC, id DESC LIMIT ?"
+    )
+    .bind(limit)
+    .all<ChemicalAddition>();
+  return result.results;
+}
+
 export async function getLastAdditionTimes(
   db: D1Database
 ): Promise<{ lastBleachAt: string | null; lastTabletsAt: string | null }> {
@@ -379,6 +407,7 @@ export async function getTimeline(
   // Get recent sessions with details
   const sessions = await getSessions(db, limit);
   const maintenance = await getMaintenanceEvents(db, limit);
+  const standalone = await getStandaloneAdditions(db, limit);
 
   const entries: TimelineEntry[] = [];
 
@@ -397,6 +426,15 @@ export async function getTimeline(
       id: m.id,
       date: m.created_at,
       maintenance: m,
+    });
+  }
+
+  for (const a of standalone) {
+    entries.push({
+      type: "addition",
+      id: a.id,
+      date: a.created_at,
+      addition: a,
     });
   }
 

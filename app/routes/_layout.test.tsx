@@ -9,7 +9,6 @@ import {
   TEST_ORDER,
   formatPhValue,
   fromOz,
-  toOz,
   BROMINE_TABLET,
   BLEACH_CHEMICAL,
   BLEACH_SHOCK_OZ,
@@ -19,13 +18,17 @@ import {
   daysSince,
   getWeeklyDose,
   bromineRiseFromBleach,
+  entriesToAdditions,
+  parseOnlyTest,
+  RETEST_SECONDS_BY_TEST,
 } from "shared/chemistry";
-import type { AmountUnit, DosingRecommendation } from "shared/chemistry";
+import type { AmountEntry, AmountUnit, DosingRecommendation } from "shared/chemistry";
 import { isAdditionInput, parseAdditionInput, parseSessionId } from "shared/additions";
 import { TEST_LABELS, TEST_RANGES, TEST_COLORS, TEST_INSTRUCTIONS } from "shared/types";
 import type { TestType } from "shared/types";
 import { StepDots } from "~/components/StepDots";
 import { Timer } from "~/components/Timer";
+import { AdditionForm, AmountField } from "~/components/AdditionForm";
 import {
   createSession,
   addReading,
@@ -37,7 +40,6 @@ import {
 import styles from "~/styles/test-wizard.module.css";
 
 const STORAGE_KEY = "hottub_wizard_state";
-const RETEST_SECONDS = 15 * 60;
 
 // pH slider: 13 discrete stops covering <7.0 through >8.0
 const PH_VALUES = [6.8, 7.0, 7.1, 7.2, 7.3, 7.4, 7.5, 7.6, 7.7, 7.8, 7.9, 8.0, 8.2];
@@ -48,8 +50,6 @@ const STEP_COLOR_MAP: Record<string, string> = {
   blue: "#2563eb",
   clear: "#94a3b8",
 };
-
-const CHOOSE_CHEMICAL = "";
 
 function buildSelectedTests(tests: TestType[]): TestType[] {
   return tests.slice().sort((a, b) => TEST_ORDER.indexOf(a) - TEST_ORDER.indexOf(b));
@@ -88,6 +88,11 @@ function daysAgoShort(dateStr: string): string {
   return days === 0 ? "today" : `${days}d`;
 }
 
+function withoutTotals(totals: WizardState["pendingTotals"], testType: TestType): WizardState["pendingTotals"] {
+  const { [testType]: _saved, ...rest } = totals ?? {};
+  return rest;
+}
+
 function getMaxDrops(testType: TestType, sampleSize: number): number {
   if (testType === "bromine") return sampleSize === 10 ? 16 : 20;
   if (testType === "ta") return 20;
@@ -118,33 +123,36 @@ interface WizardState {
   timerEndsAt?: number | null;
   /** What the summary's weekly-dose card logged, so it can't be logged twice. */
   weeklyDoseLogged?: { chemical: string; amountOz: number }[];
+  /** Doses entered on the recommendation step, saved (once) when the re-test is submitted or skipped. */
+  pendingTotals?: Partial<Record<TestType, AmountEntry[]>>;
 }
 
 // Saved state from before the linear flow may hold the removed "bromine_fix"
 // step; discard it rather than resume into a step that no longer exists.
-function loadSavedState(suggestedTests: TestType[]): WizardState {
+function loadSavedState(initialTests: TestType[]): WizardState {
   const saved = sessionStorage.getItem(STORAGE_KEY);
-  if (!saved) return makeInitialState(suggestedTests);
+  if (!saved) return makeInitialState(initialTests);
   try {
     const parsed = JSON.parse(saved) as WizardState;
     if ((parsed.selectedTests as string[]).includes("bromine_fix")) {
       sessionStorage.removeItem(STORAGE_KEY);
-      return makeInitialState(suggestedTests);
+      return makeInitialState(initialTests);
     }
     return {
       ...parsed,
       additions: parsed.additions || [],
       recommendationAmounts: parsed.recommendationAmounts || {},
+      pendingTotals: parsed.pendingTotals || {},
     };
   } catch {
-    return makeInitialState(suggestedTests);
+    return makeInitialState(initialTests);
   }
 }
 
-function makeInitialState(suggestedTests: TestType[]): WizardState {
+function makeInitialState(initialTests: TestType[]): WizardState {
   return {
     sessionId: null,
-    selectedTests: buildSelectedTests(suggestedTests),
+    selectedTests: buildSelectedTests(initialTests),
     currentTestIndex: 0,
     step: "select",
     readings: {},
@@ -155,17 +163,19 @@ function makeInitialState(suggestedTests: TestType[]): WizardState {
     appliedChemicals: {},
     additions: [],
     recommendationAmounts: {},
+    pendingTotals: {},
   };
 }
 
-export async function loader({ context }: Route.LoaderArgs) {
+export async function loader({ request, context }: Route.LoaderArgs) {
   const env = context.cloudflare.env as { DB: D1Database };
   const [dashboard, recentReadings, lastAdditions] = await Promise.all([
     getDashboardData(env.DB),
     getRecentReadingsByTestType(env.DB),
     getLastAdditionTimes(env.DB),
   ]);
-  return { suggestedTests: dashboard.suggestedTests, recentReadings, lastAdditions };
+  const only = parseOnlyTest(new URL(request.url).searchParams.get("only"));
+  return { suggestedTests: dashboard.suggestedTests, only, recentReadings, lastAdditions };
 }
 
 export async function action({ request, context }: Route.ActionArgs) {
@@ -307,11 +317,13 @@ function DoseRow({
 }
 
 export default function TestWizard() {
-  const { suggestedTests, recentReadings, lastAdditions } = useLoaderData<typeof loader>();
+  const { suggestedTests, only, recentReadings, lastAdditions } = useLoaderData<typeof loader>();
+  // `/test?only=ta` preselects just that test (an in-progress session still wins).
+  const initialTests = only ? [only] : suggestedTests;
   const fetcher = useFetcher();
   const additionsFetcher = useFetcher();
   const [state, setState] = useState<WizardState>(() =>
-    typeof window === "undefined" ? makeInitialState(suggestedTests) : loadSavedState(suggestedTests)
+    typeof window === "undefined" ? makeInitialState(initialTests) : loadSavedState(initialTests)
   );
   const [showResume, setShowResume] = useState(false);
   const [inputMode, setInputMode] = useState<"ppm" | "drops">("drops");
@@ -321,16 +333,13 @@ export default function TestWizard() {
   const [dropCount, setDropCount] = useState(0);
   const [infoExpanded, setInfoExpanded] = useState(true);
   const [showAdditionForm, setShowAdditionForm] = useState(false);
-  const [customChemical, setCustomChemical] = useState(CHOOSE_CHEMICAL);
   // Weekly-dose card inputs; null = removed with ×.
   const [weeklyTablets, setWeeklyTablets] = useState<string | null>(String(DEFAULT_BROMINE_TABLETS));
   const [weeklyBleach, setWeeklyBleach] = useState<string | null>(String(BLEACH_SHOCK_OZ));
-  const [customOtherChemical, setCustomOtherChemical] = useState("");
-  const [customAmount, setCustomAmount] = useState("");
-  const [customUnit, setCustomUnit] = useState<AmountUnit>("oz");
   const [additionError, setAdditionError] = useState<string | null>(null);
   const [pendingAdditionSave, setPendingAdditionSave] = useState<
-    | { type: "recommendations"; recKey: string; then: "timer" | "next" }
+    | { type: "recommendations" }
+    | { type: "retest" }
     | { type: "custom" }
     | { type: "weekly" }
     | null
@@ -384,24 +393,11 @@ export default function TestWizard() {
     if (data.additions) {
       setState((prev) => ({ ...prev, additions: [...prev.additions, ...data.additions!] }));
       setAdditionError(null);
-      if (pendingAdditionSave?.type === "recommendations" && pendingAdditionSave.then === "next") {
+      if (pendingAdditionSave?.type === "recommendations") {
         if (state.step === "recommendation") advanceToNextTest();
-      } else if (pendingAdditionSave?.type === "recommendations") {
-        setState((prev) =>
-          prev.step === "recommendation"
-            ? {
-                ...prev,
-                appliedChemicals: { ...prev.appliedChemicals, [pendingAdditionSave.recKey]: true },
-                step: "timer",
-                timerEndsAt: Date.now() + RETEST_SECONDS * 1000,
-              }
-            : prev
-        );
       } else if (pendingAdditionSave?.type === "weekly") {
         setState((prev) => ({ ...prev, weeklyDoseLogged: data.additions }));
       } else if (pendingAdditionSave?.type === "custom") {
-        setCustomAmount("");
-        setCustomOtherChemical("");
         setShowAdditionForm(false);
       }
       setPendingAdditionSave(null);
@@ -423,12 +419,22 @@ export default function TestWizard() {
 
   const clearWizard = () => {
     sessionStorage.removeItem(STORAGE_KEY);
-    setState(makeInitialState(suggestedTests));
+    setState(makeInitialState(initialTests));
     setShowResume(false);
     setPhIndex(PH_DEFAULT_INDEX);
   };
 
+  // The dose in a pending total already went into the tub: save it before discarding.
   const handleStartFresh = () => {
+    const pending = Object.values(state.pendingTotals ?? {}).flatMap((entries) =>
+      entriesToAdditions(entries ?? []).filter((a) => isAdditionInput(parseAdditionInput(a)))
+    );
+    if (state.sessionId && pending.length > 0) {
+      fetcher.submit(
+        { intent: "saveAdditions", sessionId: String(state.sessionId), additions: JSON.stringify(pending) },
+        { method: "post" }
+      );
+    }
     clearWizard();
   };
 
@@ -473,6 +479,8 @@ export default function TestWizard() {
       ppm = Number(inputValue);
     }
 
+    if (phase === "after" && !submitPendingTotals()) return;
+
     fetcher.submit(
       {
         intent: "saveReading",
@@ -515,6 +523,7 @@ export default function TestWizard() {
           ...prev.readings,
           [currentTest]: { ...prev.readings[currentTest], after: readingData },
         },
+        pendingTotals: withoutTotals(prev.pendingTotals, currentTest),
       }));
       advanceToNextTest();
     }
@@ -522,43 +531,97 @@ export default function TestWizard() {
     setInputValue("");
   };
 
-  // Saves the entered doses, then starts the re-test timer ("timer") or moves
-  // on to the next test without re-testing ("next").
-  const handleApplied = (then: "timer" | "next") => {
-    if (!currentTest || !state.sessionId || additionsFetcher.state !== "idle") return;
-    const recKey = currentTest;
-    const recs = state.recommendations[recKey] ?? [];
-    const additions = recs.flatMap((rec, index) => {
+  // The doses typed on the recommendation step, as editable entries.
+  const getRecommendationEntries = (): AmountEntry[] => {
+    if (!currentTest) return [];
+    return (state.recommendations[currentTest] ?? []).flatMap((rec, index) => {
       if (rec.amountOz === undefined || !rec.unit) return [];
-      const input = getRecommendationInput(recKey, index, rec);
-      const enteredAmount = Number(input.value);
-      const amountOz = toOz(enteredAmount, input.unit);
-      if (!Number.isFinite(enteredAmount) || amountOz <= 0) return [];
-      return [{ chemical: rec.chemical, amountOz }];
+      const input = getRecommendationInput(currentTest, index, rec);
+      return [{ chemical: rec.chemical, ...input }];
     });
-    const invalidAddition = additions.map(parseAdditionInput).find((addition) => !isAdditionInput(addition));
-    if (invalidAddition && !isAdditionInput(invalidAddition)) {
-      setAdditionError(invalidAddition.error);
+  };
+
+  // Returns the first validation error among the entries' saveable amounts, if any.
+  const validateEntries = (entries: AmountEntry[]) => {
+    const invalid = entriesToAdditions(entries).map(parseAdditionInput).find((a) => !isAdditionInput(a));
+    return invalid && !isAdditionInput(invalid) ? invalid.error : null;
+  };
+
+  // "Applied — Start Timer": saves nothing; the doses wait in pendingTotals and
+  // are saved with the re-test (or when it is skipped).
+  const handleStartTimer = () => {
+    if (!currentTest || !state.sessionId) return;
+    const entries = getRecommendationEntries();
+    const error = validateEntries(entries);
+    if (error) {
+      setAdditionError(error);
       return;
     }
     setAdditionError(null);
+    setState((prev) => ({
+      ...prev,
+      appliedChemicals: { ...prev.appliedChemicals, [currentTest]: true },
+      pendingTotals: { ...prev.pendingTotals, [currentTest]: entries },
+      step: "timer",
+      timerEndsAt: Date.now() + RETEST_SECONDS_BY_TEST[currentTest] * 1000,
+    }));
+  };
+
+  // "Applied — Skip Re-test": saves the entered doses now, then moves on.
+  const handleAppliedSkipRetest = () => {
+    if (!currentTest || !state.sessionId || additionsFetcher.state !== "idle") return;
+    const entries = getRecommendationEntries();
+    const error = validateEntries(entries);
+    if (error) {
+      setAdditionError(error);
+      return;
+    }
+    setAdditionError(null);
+    const additions = entriesToAdditions(entries);
     if (additions.length > 0) {
-      setPendingAdditionSave({ type: "recommendations", recKey, then });
+      setPendingAdditionSave({ type: "recommendations" });
       additionsFetcher.submit(
         { intent: "saveAdditions", sessionId: String(state.sessionId), additions: JSON.stringify(additions) },
         { method: "post" }
       );
       return;
     }
-    if (then === "next") {
-      advanceToNextTest();
-      return;
+    advanceToNextTest();
+  };
+
+  // Saves the current test's pending totals (re-test Submit / Skip Re-test).
+  // False means a total was invalid and nothing should advance.
+  const submitPendingTotals = () => {
+    if (!currentTest) return false;
+    const entries = state.pendingTotals?.[currentTest] ?? [];
+    const error = validateEntries(entries);
+    if (error) {
+      setAdditionError(error);
+      return false;
     }
-    update({
-      appliedChemicals: { ...state.appliedChemicals, [recKey]: true },
-      step: "timer",
-      timerEndsAt: Date.now() + RETEST_SECONDS * 1000,
-    });
+    setAdditionError(null);
+    const additions = entriesToAdditions(entries);
+    if (additions.length > 0 && state.sessionId) {
+      setPendingAdditionSave({ type: "retest" });
+      additionsFetcher.submit(
+        { intent: "saveAdditions", sessionId: String(state.sessionId), additions: JSON.stringify(additions) },
+        { method: "post" }
+      );
+    }
+    return true;
+  };
+
+  const updatePendingTotal = (index: number, next: { value: string; unit: AmountUnit }) => {
+    if (!currentTest) return;
+    setState((prev) => ({
+      ...prev,
+      pendingTotals: {
+        ...prev.pendingTotals,
+        [currentTest]: (prev.pendingTotals?.[currentTest] ?? []).map((entry, i) =>
+          i === index ? { ...entry, ...next } : entry
+        ),
+      },
+    }));
   };
 
   const handleTimerComplete = useCallback(() => {
@@ -566,6 +629,8 @@ export default function TestWizard() {
   }, []);
 
   const handleSkipRetest = () => {
+    if (!currentTest || !submitPendingTotals()) return;
+    setState((prev) => ({ ...prev, pendingTotals: withoutTotals(prev.pendingTotals, currentTest) }));
     advanceToNextTest();
   };
 
@@ -652,24 +717,8 @@ export default function TestWizard() {
     }));
   };
 
-  const handleSaveCustomAddition = () => {
+  const handleSaveCustomAddition = (addition: { chemical: string; amountOz: number }) => {
     if (!state.sessionId || additionsFetcher.state !== "idle") return;
-    if (customChemical === CHOOSE_CHEMICAL) {
-      setAdditionError("Choose a chemical.");
-      return;
-    }
-    const chemical = customChemical === "Other" ? customOtherChemical : customChemical;
-    const amount = Number(customAmount);
-    const amountOz =
-      customChemical === BROMINE_TABLET
-        ? tabletsToOz(amount)
-        : toOz(amount, customUnit);
-    const addition = parseAdditionInput({ chemical, amountOz });
-    if (!isAdditionInput(addition)) {
-      setAdditionError(addition.error);
-      return;
-    }
-    setAdditionError(null);
     setPendingAdditionSave({ type: "custom" });
     additionsFetcher.submit(
       {
@@ -719,53 +768,20 @@ export default function TestWizard() {
     );
   };
 
-  const openAdditionForm = () => {
-    setCustomChemical(currentTest === "bromine" ? BROMINE_TABLET : CHOOSE_CHEMICAL);
-    setCustomOtherChemical("");
-    setCustomAmount("");
-    setCustomUnit("oz");
-    setAdditionError(null);
-    setShowAdditionForm(true);
-  };
-
   const additionForm = (
     <>
-      {showAdditionForm ? (
-        <div className={styles.additionForm}>
-          <select className={styles.additionSelect} value={customChemical} onChange={(e) => setCustomChemical(e.target.value)}>
-            <option value={CHOOSE_CHEMICAL}>Choose chemical…</option>
-            <option>{BLEACH_CHEMICAL}</option>
-            <option>Baking Soda</option>
-            <option>Borax</option>
-            <option>Dry Acid (sodium bisulfate)</option>
-            <option>Calcium Chloride</option>
-            <option>Sodium Bromide</option>
-            <option>{BROMINE_TABLET}</option>
-            <option>Other</option>
-          </select>
-          {customChemical === "Other" && (
-            <input className={styles.additionInput} placeholder="Chemical name" value={customOtherChemical} onChange={(e) => setCustomOtherChemical(e.target.value)} />
-          )}
-          <div className={styles.additionAmountRow}>
-            <input type="number" inputMode="decimal" className={styles.additionInput} placeholder={customChemical === BROMINE_TABLET ? "Tablets" : "Amount"} value={customAmount} onChange={(e) => setCustomAmount(e.target.value)} />
-            {customChemical === BROMINE_TABLET ? (
-              <span className={styles.unitLabel}>tablets</span>
-            ) : (
-              <div className={styles.unitToggle}>
-                {(["oz", "tbsp", "tsp"] as AmountUnit[]).map((unit) => (
-                  <button key={unit} className={`${styles.unitBtn} ${customUnit === unit ? styles.unitActive : ""}`} onClick={() => setCustomUnit(unit)}>{unit}</button>
-                ))}
-              </div>
-            )}
-          </div>
-          <div className={styles.btnRow}>
-            <button className={styles.btnPrimary} disabled={additionsFetcher.state !== "idle"} onClick={handleSaveCustomAddition}>Save addition</button>
-            <button className={styles.btnSecondary} disabled={additionsFetcher.state !== "idle"} onClick={() => setShowAdditionForm(false)}>Cancel</button>
-          </div>
-        </div>
-      ) : (
-        <button className={styles.addChemicalButton} onClick={openAdditionForm}>+ Add something else</button>
-      )}
+      <AdditionForm
+        open={showAdditionForm}
+        defaultChemical={currentTest === "bromine" ? BROMINE_TABLET : undefined}
+        busy={additionsFetcher.state !== "idle"}
+        onOpen={() => {
+          setAdditionError(null);
+          setShowAdditionForm(true);
+        }}
+        onClose={() => setShowAdditionForm(false)}
+        onSave={handleSaveCustomAddition}
+        onError={setAdditionError}
+      />
       {additionError && <div className={styles.additionError}>{additionError}</div>}
     </>
   );
@@ -1004,8 +1020,13 @@ export default function TestWizard() {
       <div className={styles.wizard}>
         <StepDots total={totalSteps} current={currentStepNum} />
         <h2 className={styles.heading}>{TEST_LABELS[currentTest]}</h2>
+        {(state.pendingTotals?.[currentTest] ?? []).length > 0 && (
+          <div className={styles.recContext}>
+            Planned: {(state.pendingTotals?.[currentTest] ?? []).map((e) => `${e.chemical} ${e.value} ${e.unit}`).join(", ")}
+          </div>
+        )}
         <Timer
-          durationSeconds={RETEST_SECONDS}
+          durationSeconds={RETEST_SECONDS_BY_TEST[currentTest]}
           endsAt={state.timerEndsAt}
           onComplete={handleTimerComplete}
         />
@@ -1129,18 +1150,35 @@ export default function TestWizard() {
             )}
           </div>
         )}
+        {(state.pendingTotals?.[currentTest] ?? []).map((entry, i) => (
+          <div key={i} className={styles.recCard}>
+            <div className={styles.recChemical}>Total {entry.chemical} added</div>
+            <AmountField
+              label={`Total ${entry.chemical} added`}
+              value={entry.value}
+              unit={entry.unit}
+              onChange={(next) => updatePendingTotal(i, next)}
+            />
+          </div>
+        ))}
+        {additionError && <div className={styles.additionError}>{additionError}</div>}
         <div className={`${styles.btnRow} ${styles.stickyActions}`}>
           <button
             className={styles.btnPrimary}
             onClick={() => handleSubmitReading("after")}
             disabled={
               (currentTest !== "ph" && (inputMode === "ppm" ? !inputValue : dropCount === 0)) ||
-              fetcher.state !== "idle"
+              fetcher.state !== "idle" ||
+              additionsFetcher.state !== "idle"
             }
           >
             Submit
           </button>
-          <button className={styles.btnSecondary} onClick={handleSkipRetest}>
+          <button
+            className={styles.btnSecondary}
+            disabled={fetcher.state !== "idle" || additionsFetcher.state !== "idle"}
+            onClick={handleSkipRetest}
+          >
             Skip Re-test
           </button>
         </div>
@@ -1192,30 +1230,15 @@ export default function TestWizard() {
                   <div className={styles.recAmount}>{rec.amount}</div>
                   <div className={styles.recReason}>{rec.reason}</div>
                   {input && (
-                    <div className={styles.recommendationAmount}>
-                      <input
-                        type="number"
-                        inputMode="decimal"
-                        className={styles.additionInput}
-                        aria-label={`${rec.chemical} amount`}
+                    <>
+                      <div className={styles.amountLabel}>Amount added</div>
+                      <AmountField
+                        label={`${rec.chemical} amount added`}
                         value={input.value}
-                        onChange={(e) => updateRecommendationInput(recKey, i, rec, { value: e.target.value })}
+                        unit={input.unit}
+                        onChange={(next) => updateRecommendationInput(recKey, i, rec, next)}
                       />
-                      <div className={styles.unitToggle}>
-                        {(["oz", "tbsp", "tsp"] as AmountUnit[]).map((unit) => (
-                          <button
-                            key={unit}
-                            className={`${styles.unitBtn} ${input.unit === unit ? styles.unitActive : ""}`}
-                            onClick={() => updateRecommendationInput(recKey, i, rec, {
-                              value: String(fromOz(toOz(Number(input.value) || 0, input.unit), unit)),
-                              unit,
-                            })}
-                          >
-                            {unit}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
+                    </>
                   )}
                 </div>
                 );
@@ -1233,14 +1256,14 @@ export default function TestWizard() {
               <button
                 className={styles.btnPrimary}
                 disabled={additionsFetcher.state !== "idle"}
-                onClick={() => handleApplied("timer")}
+                onClick={handleStartTimer}
               >
                 Applied — Start Timer
               </button>
               <button
                 className={styles.btnSecondary}
                 disabled={additionsFetcher.state !== "idle"}
-                onClick={() => handleApplied("next")}
+                onClick={handleAppliedSkipRetest}
               >
                 Applied — Skip Re-test
               </button>

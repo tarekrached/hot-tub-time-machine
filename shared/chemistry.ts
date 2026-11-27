@@ -21,6 +21,20 @@ export const CALCIUM_SAMPLE_SIZE_ML = 25;
 // Test order: TA first, then Bromine before pH (to enforce pH skip), Calcium last
 export const TEST_ORDER: TestType[] = ["ta", "bromine", "ph", "calcium"];
 
+// Re-test wait after a dose: TA and calcium only need mixing time (TA reads the
+// same at 1 and 3 minutes); pH keeps the long wait. Bromine has no timer.
+export const RETEST_SECONDS_BY_TEST: Record<TestType, number> = {
+  ta: 120,
+  calcium: 120,
+  ph: 15 * 60,
+  bromine: 15 * 60,
+};
+
+// `?only=<test>` on /test: a known test type, or null.
+export function parseOnlyTest(value: string | null): TestType | null {
+  return TEST_ORDER.find((t) => t === value) ?? null;
+}
+
 export function dropsToPpm(
   testType: TestType,
   drops: number,
@@ -132,12 +146,32 @@ export function tabletsToOz(count: number): number {
   return Math.round(count * BROMINE_TABLET_OZ * 100) / 100;
 }
 
+export function ozToTablets(oz: number): number {
+  return Math.round(oz / BROMINE_TABLET_OZ);
+}
+
 export type AmountUnit = "oz" | "tbsp" | "tsp";
+
+// A typed amount that hasn't been saved yet (the wizard's "total added" boxes).
+export interface AmountEntry {
+  chemical: string;
+  value: string;
+  unit: AmountUnit;
+}
+
+// Entries worth saving: a finite amount above zero, converted to oz.
+export function entriesToAdditions(entries: AmountEntry[]): { chemical: string; amountOz: number }[] {
+  return entries.flatMap(({ chemical, value, unit }) => {
+    const amount = Number(value);
+    const amountOz = toOz(amount, unit);
+    return Number.isFinite(amount) && amountOz > 0 ? [{ chemical, amountOz }] : [];
+  });
+}
 
 // Display line for a logged addition: tablets as a count, everything else in oz (and tbsp).
 export function formatAddition(chemical: string, amountOz: number): string {
   if (chemical === BROMINE_TABLET) {
-    const count = Math.round(amountOz / BROMINE_TABLET_OZ);
+    const count = ozToTablets(amountOz);
     return `${chemical} · ${count} ${count === 1 ? "tablet" : "tablets"}`;
   }
   return `${chemical} · ${amountOz} oz (${fromOz(amountOz, "tbsp")} tbsp)`;

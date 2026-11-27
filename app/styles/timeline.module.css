@@ -37,6 +37,10 @@
   background: var(--color-green);
 }
 
+.entryDot[data-type="addition"] {
+  background: var(--color-yellow);
+}
+
 .entryContent {
   flex: 1;
   min-width: 0;
@@ -97,4 +101,42 @@
 
 .arrow {
   color: var(--color-text-secondary);
+}
+
+.additionLine {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.additionRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.lineActions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.lineBtn {
+  min-height: 36px;
+  padding: 4px 10px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--color-blue);
+}
+
+.lineBtnDanger {
+  color: var(--color-red);
+}
+
+.editPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }

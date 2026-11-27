@@ -6,6 +6,13 @@ export interface AdditionInput {
 const MAX_CHEMICAL_LENGTH = 60;
 const MAX_AMOUNT_OZ = 100;
 
+export function parseAmountOz(value: unknown): number | { error: string } {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0 || value > MAX_AMOUNT_OZ) {
+    return { error: "Amount must be greater than 0 and no more than 100 oz" };
+  }
+  return value;
+}
+
 export function parseAdditionInput(value: unknown): AdditionInput | { error: string } {
   if (!value || typeof value !== "object") {
     return { error: "Invalid addition" };
@@ -19,16 +26,22 @@ export function parseAdditionInput(value: unknown): AdditionInput | { error: str
   if (!trimmedChemical || trimmedChemical.length > MAX_CHEMICAL_LENGTH) {
     return { error: "Chemical must be 1 to 60 characters" };
   }
-  if (typeof amountOz !== "number" || !Number.isFinite(amountOz) || amountOz <= 0 || amountOz > MAX_AMOUNT_OZ) {
-    return { error: "Amount must be greater than 0 and no more than 100 oz" };
-  }
+  const validAmount = parseAmountOz(amountOz);
+  if (typeof validAmount !== "number") return validAmount;
 
-  return { chemical: trimmedChemical, amountOz };
+  return { chemical: trimmedChemical, amountOz: validAmount };
 }
 
 export function parseSessionId(value: unknown): number | { error: string } {
   if (typeof value !== "number" || !Number.isInteger(value) || value <= 0) {
     return { error: "Invalid session" };
+  }
+  return value;
+}
+
+export function parseAdditionId(value: unknown): number | { error: string } {
+  if (typeof value !== "number" || !Number.isInteger(value) || value <= 0) {
+    return { error: "Invalid addition" };
   }
   return value;
 }

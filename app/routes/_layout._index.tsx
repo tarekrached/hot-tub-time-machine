@@ -1,16 +1,21 @@
-import { useLoaderData } from "react-router";
+import { useEffect, useState } from "react";
+import { Link, useFetcher, useLoaderData } from "react-router";
 import type { Route } from "./+types/_layout._index";
-import { getDashboardData, getSparklineData, getLastReadingValues } from "server/db";
+import { getDashboardData, getSparklineData, getLastReadingValues, addChemicalAddition } from "server/db";
 import {
   TEST_CADENCE_DAYS,
   MAINTENANCE_CADENCE_DAYS,
   daysSince,
   timeSinceLabel,
   formatPhValue,
+  formatAddition,
 } from "shared/chemistry";
+import { isAdditionInput, parseAdditionInput } from "shared/additions";
 import { TEST_LABELS, TEST_RANGES, MAINTENANCE_LABELS } from "shared/types";
 import type { TestType, MaintenanceType } from "shared/types";
 import { SparklineChart } from "~/components/SparklineChart";
+import { AdditionForm } from "~/components/AdditionForm";
+import wizardStyles from "~/styles/test-wizard.module.css";
 import styles from "~/styles/dashboard.module.css";
 
 export async function loader({ context }: Route.LoaderArgs) {
@@ -29,6 +34,24 @@ export async function loader({ context }: Route.LoaderArgs) {
   return { dashboard, sparklines, lastValues };
 }
 
+// A chemical logged outside a test session (session_id stays NULL).
+export async function action({ request, context }: Route.ActionArgs) {
+  const env = context.cloudflare.env as { DB: D1Database };
+  const formData = await request.formData();
+  if (formData.get("intent") !== "saveAddition") return { error: "Unknown intent" };
+  const addition = parseAdditionInput({
+    chemical: formData.get("chemical"),
+    amountOz: Number(formData.get("amountOz")),
+  });
+  if (!isAdditionInput(addition)) return addition;
+  try {
+    await addChemicalAddition(env.DB, null, addition.chemical, addition.amountOz);
+    return { ok: true, addition };
+  } catch {
+    return { error: "Unable to save addition. Please try again." };
+  }
+}
+
 function getUrgency(
   lastDate: string | null,
   cadenceDays: number
@@ -45,6 +68,22 @@ export default function Dashboard() {
   const { dashboard, sparklines, lastValues } = useLoaderData<typeof loader>();
   const testTypes: TestType[] = ["ph", "bromine", "ta", "calcium"];
   const maintTypes: MaintenanceType[] = ["filter_change", "drain_refill"];
+  const fetcher = useFetcher<typeof action>();
+  const [showForm, setShowForm] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [logged, setLogged] = useState<string | null>(null);
+
+  useEffect(() => {
+    const data = fetcher.data;
+    if (!data) return;
+    if ("error" in data && data.error) {
+      setFormError(data.error);
+    } else if ("addition" in data) {
+      setShowForm(false);
+      setFormError(null);
+      setLogged(formatAddition(data.addition.chemical, data.addition.amountOz));
+    }
+  }, [fetcher.data]);
 
   return (
     <div className={styles.dashboard}>
@@ -86,6 +125,9 @@ export default function Dashboard() {
                 <span className={styles.cardTitle}>{TEST_LABELS[tt]}</span>
                 {isDue && <span className={styles.dueBadge}>Due</span>}
               </div>
+              <Link to={`/test?only=${tt}`} className={styles.testLink}>
+                Test just this
+              </Link>
               {lastVal !== null && (
                 <div className={valClass}>
                   {tt === "ph"
@@ -131,6 +173,28 @@ export default function Dashboard() {
             </div>
           );
         })}
+      </div>
+      <div className={styles.quickLog}>
+        <AdditionForm
+          open={showForm}
+          openLabel="Log a chemical"
+          busy={fetcher.state !== "idle"}
+          onOpen={() => {
+            setFormError(null);
+            setLogged(null);
+            setShowForm(true);
+          }}
+          onClose={() => setShowForm(false)}
+          onSave={(addition) =>
+            fetcher.submit(
+              { intent: "saveAddition", chemical: addition.chemical, amountOz: String(addition.amountOz) },
+              { method: "post" }
+            )
+          }
+          onError={setFormError}
+        />
+        {formError && <div className={wizardStyles.additionError}>{formError}</div>}
+        {logged && !showForm && <div className={styles.loggedNote}>Logged: {logged}</div>}
       </div>
     </div>
   );

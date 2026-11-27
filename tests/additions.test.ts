@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isAdditionInput, parseAdditionInput, parseSessionId } from "shared/additions";
+import { isAdditionInput, parseAdditionId, parseAdditionInput, parseAmountOz, parseSessionId } from "shared/additions";
 
 describe("addition input validation", () => {
   it("accepts a positive integer session and trims chemical names", () => {
@@ -19,5 +19,14 @@ describe("addition input validation", () => {
     expect(parseAdditionInput({ chemical: "Borax", amountOz: 0 })).toHaveProperty("error");
     expect(parseAdditionInput({ chemical: "Borax", amountOz: Infinity })).toHaveProperty("error");
     expect(parseAdditionInput({ chemical: "Borax", amountOz: 101 })).toHaveProperty("error");
+  });
+
+  it("validates an addition id and an amount on their own", () => {
+    expect(parseAdditionId(7)).toBe(7);
+    expect(parseAdditionId(0)).toHaveProperty("error");
+    expect(parseAdditionId(NaN)).toHaveProperty("error");
+    expect(parseAmountOz(1.5)).toBe(1.5);
+    expect(parseAmountOz(0)).toHaveProperty("error");
+    expect(parseAmountOz(101)).toHaveProperty("error");
   });
 });

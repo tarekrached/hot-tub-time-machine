@@ -38,7 +38,7 @@ export function Timer({ durationSeconds = 900, endsAt, onComplete }: TimerProps)
 
   const minutes = Math.floor(remaining / 60);
   const seconds = remaining % 60;
-  const progress = 1 - remaining / durationSeconds;
+  const progress = Math.min(1, Math.max(0, 1 - remaining / durationSeconds));
 
   return (
     <div className={styles.timer}>

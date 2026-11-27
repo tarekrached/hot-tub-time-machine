@@ -4,10 +4,11 @@ A mobile-friendly hot tub chemical tracker deployed on Cloudflare Workers with D
 
 ## Features
 
-- **Test Wizard** — Linear per-test flow (TA → Bromine → pH → Calcium) with session recovery, 15-minute retest timers, and dosing recommendations. Bromine gets an advisory, not a dose; the weekly 2 tablets + 6.6 oz bleach shock are prefilled and logged in one tap from the summary, skipped when bromine is 10+ or they were logged in the last 3 days ([weekly routine](docs/weekly-routine.md)).
+- **Test Wizard** — Linear per-test flow (TA → Bromine → pH → Calcium) with session recovery, retest timers (2 min for TA and calcium, 15 for pH), and dosing recommendations. The dose you actually added is entered as a total at the retest, so each dose is logged once. Bromine gets an advisory, not a dose; the weekly 2 tablets + 6.6 oz bleach shock are prefilled and logged in one tap from the summary, skipped when bromine is 10+ or they were logged in the last 3 days ([weekly routine](docs/weekly-routine.md)).
 - **Drop-to-PPM Conversion** — Automatic conversion for Taylor K-2106 titration tests (supports 10ml and 25ml sample sizes); pH uses a swipe slider with out-of-range `<7.0` / `>8.0` support
 - **Dosing Recommendations** — Calculates chemical amounts based on current readings for a 330-gallon tub
 - **Dashboard** — Status cards with urgency coloring (green/yellow/red), sparkline trends, and overdue test badges
+- **Quick log** — "Log a chemical" on the dashboard records an addition outside a test session; each status card has "Test just this". Additions can be edited or deleted on the Log page.
 - **Maintenance Log** — Track filter changes (with change and cleaning steps, see [filter care](docs/filter-care.md)) and drain/refill events with sodium bromide reminders
 - **pH Enforcement** — Soft auto-skip when bromine > 10 ppm (Taylor kit limit) with manual override
 

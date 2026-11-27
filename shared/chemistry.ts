@@ -120,8 +120,8 @@ export function ozToTeaspoons(oz: number): number {
   return Math.round(oz * 6 * 10) / 10; // 1 oz = 6 tsp
 }
 
-// HTH Spa bromine tablets (BCDMH-based, so they carry their own chlorine).
-// BROMINE_TABLET_OZ is a typical 1" tablet weight, not yet measured.
+// In The Swim bromine tablets (EPA Reg. No. 69681-24-51432; halogenated hydantoin, so they carry their own chlorine).
+// BROMINE_TABLET_OZ is from the label: 0.70 oz (19.8 g) per tablet.
 // The picker takes a tablet count and stores count × this in amount_oz.
 export const BROMINE_TABLET = "Bromine tablet";
 export const BROMINE_TABLET_OZ = 0.7;

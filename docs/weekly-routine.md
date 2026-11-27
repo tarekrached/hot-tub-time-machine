@@ -53,9 +53,13 @@ Research behind the weekly dose card (summary step of the test wizard) and the l
 
 ## Tablets
 
-- [HTH Spa Bromine Tablets SDS](https://images.thdstatic.com/catalog/pdfImages/0a/0aa4e279-bfda-4be1-b644-b3abd1e43fad.pdf): BCDMH 50–60%, DCDMH 25–35%, DCEMH 10–20%. They carry their own chlorine. **sourced**
-- The label on the container is the binding source for the ppm range and re-entry time; it hasn't been copied here yet.
-- `BROMINE_TABLET_OZ = 0.7` is a typical 1" tablet weight, not measured.
+- The tablets in use are **In The Swim** bromine tablets (item 409917, EPA Reg. No. 69681-24-51432), not HTH. Label photos: [directions](labels/bromine-tablets-directions.jpg), [precautions](labels/bromine-tablets-precautions.jpg). **sourced (label, 2026-11-27)**
+- Each tablet weighs 0.70 oz (19.8 g), which is what `BROMINE_TABLET_OZ` uses. **sourced (label)**
+- Spa directions: start with 3 tablets per 300 gal in a floating feeder or brominator, adjust the feeder for an active bromine residual of at least 2 ppm, then maintain by adding 3 tablets per 300 gal every 5–7 days "or as needed" to keep 2 ppm at all times. For 330 gal that's about 3.3 tablets a week; the app's weekly 2 is below the label rate, offset by the bleach shock. **sourced (label)** / **inferred**
+- The label says keep pH 7.2–7.6 and never below 7.0 (the app targets 7.4–7.8), and to change spa water every 60 days (the app's drain/refill cadence is 180). **sourced (label)**
+- The label has no re-entry time and no upper ppm limit for spas. **sourced (label)**
+- Precautions: open the container outdoors, held away from the face (it gives off bromine gas); never add water to the product or dissolve it in a pail; never mix with other chemicals; undissolved tablets bleach vinyl and painted surfaces. **sourced (label)**
+- The visible label panels don't list ingredients. The HTH figures this file used before (BCDMH 50–60%, DCDMH 25–35%, DCEMH 10–20%, from the [HTH Spa Bromine Tablets SDS](https://images.thdstatic.com/catalog/pdfImages/0a/0aa4e279-bfda-4be1-b644-b3abd1e43fad.pdf)) are for a different product; the EPA registration number can pull this product's own label. **inferred**
 
 ## Where to pour
 
@@ -68,5 +72,3 @@ Research behind the weekly dose card (summary step of the test wizard) and the l
 - **Mixing time after borax.** Borax goes in pre-dissolved via the filter well, pump on low (two-speed pump, no circulation pump). **measured (2026-11-14, owner's account)** Estimate 3–5 min, no source. **inferred** The 3-step method says about 30 min; an [HTH dealer tip sheet](https://cdn.shopify.com/s/files/1/2720/2188/files/HTH-Bromine-Tip-Sheet.pdf) says at least 30. **sourced** To measure: read pH at 3, 10 and 20–30 min, air valves closed, sampling elbow-deep away from the filter well and jets, on two occasions.
 - **Shock decay.** The only back-to-back pair: 16.25 → 11.25 ppm in 3 h 20 min (2026-03-05, conditions unknown). **measured (seed data)** To measure: read bromine 24 h and 48 h after a shock.
 - **Dose size.** Whether 6.6 oz is more than needed is an open measurement, not a code change. The decay readings above would inform it.
-- **Tablet weight.** Weigh one HTH tablet to replace `BROMINE_TABLET_OZ`.
-- **Tablet label.** Copy the label's ppm range and re-entry line into this file.

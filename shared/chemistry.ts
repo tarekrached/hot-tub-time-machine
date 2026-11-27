@@ -22,7 +22,8 @@ export const CALCIUM_SAMPLE_SIZE_ML = 25;
 export const TEST_ORDER: TestType[] = ["ta", "bromine", "ph", "calcium"];
 
 // Re-test wait after a dose: TA and calcium only need mixing time (TA reads the
-// same at 1 and 3 minutes); pH keeps the long wait. Bromine has no timer.
+// same at 1 and 3 minutes); pH keeps the long wait. Bromine has no timer: its
+// entry only completes the Record<TestType, ...> type and is never read.
 export const RETEST_SECONDS_BY_TEST: Record<TestType, number> = {
   ta: 120,
   calcium: 120,

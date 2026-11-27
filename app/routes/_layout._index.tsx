@@ -9,12 +9,14 @@ import {
   timeSinceLabel,
   formatPhValue,
   formatAddition,
+  entriesToAdditions,
 } from "shared/chemistry";
 import { isAdditionInput, parseAdditionInput } from "shared/additions";
 import { TEST_LABELS, TEST_RANGES, MAINTENANCE_LABELS } from "shared/types";
 import type { TestType, MaintenanceType } from "shared/types";
 import { SparklineChart } from "~/components/SparklineChart";
 import { AdditionForm } from "~/components/AdditionForm";
+import { readPendingEntries } from "~/components/wizardStorage";
 import wizardStyles from "~/styles/test-wizard.module.css";
 import styles from "~/styles/dashboard.module.css";
 
@@ -72,6 +74,16 @@ export default function Dashboard() {
   const [showForm, setShowForm] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [logged, setLogged] = useState<string | null>(null);
+  // Doses waiting in an unfinished test session are logged when it finishes;
+  // read after mount so server and client render the same first pass.
+  const [pendingDoses, setPendingDoses] = useState<string | null>(null);
+
+  useEffect(() => {
+    const doses = entriesToAdditions(readPendingEntries());
+    setPendingDoses(
+      doses.length > 0 ? doses.map((d) => formatAddition(d.chemical, d.amountOz)).join("; ") : null
+    );
+  }, []);
 
   useEffect(() => {
     const data = fetcher.data;
@@ -175,6 +187,11 @@ export default function Dashboard() {
         })}
       </div>
       <div className={styles.quickLog}>
+        {pendingDoses && (
+          <div className={styles.pendingNote}>
+            A test in progress will log {pendingDoses} when you finish it.
+          </div>
+        )}
         <AdditionForm
           open={showForm}
           openLabel="Log a chemical"

@@ -61,16 +61,19 @@ function AdditionLine({ addition }: { addition: ChemicalAddition }) {
   const [mode, setMode] = useState<"view" | "edit" | "confirmDelete">("view");
   const [value, setValue] = useState("");
   const [unit, setUnit] = useState<AmountUnit>("oz");
+  const [error, setError] = useState<string | null>(null);
   const busy = fetcher.state !== "idle";
-  const error = fetcher.data && "error" in fetcher.data ? fetcher.data.error : null;
 
   useEffect(() => {
-    if (fetcher.data && "ok" in fetcher.data) setMode("view");
+    if (!fetcher.data) return;
+    if ("error" in fetcher.data) setError(fetcher.data.error);
+    else setMode("view");
   }, [fetcher.data]);
 
   const startEdit = () => {
     setValue(String(isTablet ? ozToTablets(addition.amount_oz) : addition.amount_oz));
     setUnit("oz");
+    setError(null);
     setMode("edit");
   };
 
@@ -91,14 +94,14 @@ function AdditionLine({ addition }: { addition: ChemicalAddition }) {
         {mode === "view" && (
           <span className={styles.lineActions}>
             <button className={styles.lineBtn} onClick={startEdit}>Edit</button>
-            <button className={styles.lineBtn} onClick={() => setMode("confirmDelete")}>Delete</button>
+            <button className={styles.lineBtn} onClick={() => { setError(null); setMode("confirmDelete"); }}>Delete</button>
           </span>
         )}
         {mode === "confirmDelete" && (
           <span className={styles.lineActions}>
             <span>Delete?</span>
             <button className={`${styles.lineBtn} ${styles.lineBtnDanger}`} disabled={busy} onClick={remove}>Yes</button>
-            <button className={styles.lineBtn} disabled={busy} onClick={() => setMode("view")}>No</button>
+            <button className={styles.lineBtn} disabled={busy} onClick={() => { setError(null); setMode("view"); }}>No</button>
           </span>
         )}
       </div>
@@ -116,7 +119,7 @@ function AdditionLine({ addition }: { addition: ChemicalAddition }) {
           />
           <div className={wizardStyles.btnRow}>
             <button className={wizardStyles.btnPrimary} disabled={busy} onClick={save}>Save</button>
-            <button className={wizardStyles.btnSecondary} disabled={busy} onClick={() => setMode("view")}>Cancel</button>
+            <button className={wizardStyles.btnSecondary} disabled={busy} onClick={() => { setError(null); setMode("view"); }}>Cancel</button>
           </div>
         </div>
       )}

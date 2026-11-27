@@ -28,6 +28,7 @@ import { TEST_LABELS, TEST_RANGES, TEST_COLORS, TEST_INSTRUCTIONS } from "shared
 import type { TestType } from "shared/types";
 import { StepDots } from "~/components/StepDots";
 import { Timer } from "~/components/Timer";
+import { readWizardState, writeWizardState, clearWizardState } from "~/components/wizardStorage";
 import { AdditionForm, AmountField } from "~/components/AdditionForm";
 import {
   createSession,
@@ -39,7 +40,6 @@ import {
 } from "server/db";
 import styles from "~/styles/test-wizard.module.css";
 
-const STORAGE_KEY = "hottub_wizard_state";
 
 // pH slider: 13 discrete stops covering <7.0 through >8.0
 const PH_VALUES = [6.8, 7.0, 7.1, 7.2, 7.3, 7.4, 7.5, 7.6, 7.7, 7.8, 7.9, 8.0, 8.2];
@@ -130,12 +130,12 @@ interface WizardState {
 // Saved state from before the linear flow may hold the removed "bromine_fix"
 // step; discard it rather than resume into a step that no longer exists.
 function loadSavedState(initialTests: TestType[]): WizardState {
-  const saved = sessionStorage.getItem(STORAGE_KEY);
+  const saved = readWizardState();
   if (!saved) return makeInitialState(initialTests);
   try {
     const parsed = JSON.parse(saved) as WizardState;
     if ((parsed.selectedTests as string[]).includes("bromine_fix")) {
-      sessionStorage.removeItem(STORAGE_KEY);
+      clearWizardState();
       return makeInitialState(initialTests);
     }
     return {
@@ -348,7 +348,7 @@ export default function TestWizard() {
   // Check for resume on mount
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const saved = sessionStorage.getItem(STORAGE_KEY);
+    const saved = readWizardState();
     if (saved) {
       try {
         const parsed = JSON.parse(saved) as WizardState;
@@ -365,7 +365,7 @@ export default function TestWizard() {
   useEffect(() => {
     if (typeof window === "undefined") return;
     if (state.step !== "select" || state.sessionId) {
-      sessionStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      writeWizardState(JSON.stringify(state));
     }
   }, [state]);
 
@@ -418,7 +418,7 @@ export default function TestWizard() {
         : state.currentTestIndex;
 
   const clearWizard = () => {
-    sessionStorage.removeItem(STORAGE_KEY);
+    clearWizardState();
     setState(makeInitialState(initialTests));
     setShowResume(false);
     setPhIndex(PH_DEFAULT_INDEX);
@@ -1460,6 +1460,7 @@ export default function TestWizard() {
           )}
         </div>
       )}
+      {additionError && <div className={styles.additionError}>{additionError}</div>}
       <div className={`${styles.btnRow} ${styles.stickyActions}`}>
         <button
           className={styles.btnPrimary}

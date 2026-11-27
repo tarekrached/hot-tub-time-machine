@@ -104,6 +104,13 @@
   margin-top: 16px;
 }
 
+.pendingNote {
+  text-align: center;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-yellow);
+}
+
 .loggedNote {
   text-align: center;
   font-size: 14px;

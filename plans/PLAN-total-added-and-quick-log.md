@@ -1,6 +1,6 @@
 # Plan: total added at retest, per-test retest timer, fix additions, quick log
 
-Status: built and reviewed 2026-11-27 (APPROVE-WITH-NITS; spec gaps decided: wizard state moved to localStorage, dashboard pending-dose note; one blocker found on re-review and fixed); awaiting Tarek's go to push/deploy
+Status: built and reviewed 2026-11-27 (APPROVE-WITH-NITS; spec gaps decided: wizard state moved to localStorage, dashboard pending-dose note; one blocker found on re-review and fixed); deployed 2026-11-27
 
 ## Why
 

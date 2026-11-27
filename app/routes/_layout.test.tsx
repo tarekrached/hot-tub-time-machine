@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useFetcher, useLoaderData } from "react-router";
 import type { Route } from "./+types/_layout.test";
 import { getDashboardData, getLastAdditionTimes } from "server/db";
@@ -369,14 +369,15 @@ export default function TestWizard() {
     }
   }, [state]);
 
-  // Handle fetcher responses for session creation
+  // Handle fetcher responses for session creation. The fetcher keeps its last
+  // data, so apply each created session once (not again after Done/Start Fresh).
+  const appliedSessionId = useRef<number | null>(null);
   useEffect(() => {
     if (fetcher.data && "sessionId" in fetcher.data && !state.sessionId) {
-      setState((prev) => ({
-        ...prev,
-        sessionId: (fetcher.data as { sessionId: number }).sessionId,
-        step: "input",
-      }));
+      const created = (fetcher.data as { sessionId: number }).sessionId;
+      if (created === appliedSessionId.current) return;
+      appliedSessionId.current = created;
+      setState((prev) => ({ ...prev, sessionId: created, step: "input" }));
     }
   }, [fetcher.data, state.sessionId]);
 
